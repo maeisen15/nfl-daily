@@ -104,10 +104,19 @@ Only pass `--force` if you have confirmed the empty result is a genuinely quiet 
 Only if publish.py succeeded (exit 0):
 
 ```bash
+git checkout main
 git add web/data
 git commit -m "Digest: <YYYY-MM-DD HH:MM ET> — <N> items, <tweet/article counts>"
 git push origin main
 ```
+
+**Check out `main` before committing.** The cloud sandbox can start the session on a detached
+`HEAD` rather than on `main`. If you commit there and then run `git push origin main`, git pushes
+the *unmoved* local `main` branch — a silent no-op, no error — and your commit never reaches
+origin. Confirm with `git branch --show-current` (should print `main`) before committing; if
+you're detached, `git checkout main` first. If a prior detached commit is sitting ahead of
+`main` (check `git log --oneline main..HEAD` before switching), fast-forward `main` onto it
+(`git merge --ff-only <sha>`) rather than discarding it — it's a real unpushed digest.
 
 Push directly to main — no PR. The Pages workflow deploys automatically (~1 min).
 
