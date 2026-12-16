@@ -3,7 +3,8 @@
  * This Worker both fetches tweets and serves them.
  *
  *   scheduled()  -> polls twitterapi.io Advanced Search on a waking-hours cadence and writes
- *                   what it finds. This is the ingest path.
+ *                   what it finds. This is the ingest path. Once an hour it also asks GitHub
+ *                   to run the workflow that rebuilds everything that is not a tweet.
  *   POST /push   -> the pipeline pushes handle->scope routing here (and may push tweets).
  *   POST /ingest -> dormant. The twitterapi.io webhook used to deliver here; its filter rules
  *                   are deactivated. See the cost note on the poll section below before
@@ -76,9 +77,60 @@ export default {
     // and skipping ingest is a worse failure than pruning twice.
     // The tick's own scheduled time, not now: Cloudflare can deliver a cron a minute late,
     // and reading the clock instead would silently drop that run's ingest.
-    return await poll(env, new Date(event.scheduledTime || Date.now()));
+    const tick = new Date(event.scheduledTime || Date.now());
+    // Independent of each other: a refresh that can't be requested must not cost a poll, and
+    // the refresh runs through the night, when the poll is dark.
+    const results = await Promise.allSettled([poll(env, tick), requestRefresh(env, tick)]);
+    for (const r of results) {
+      if (r.status === "rejected") console.error("scheduled", r.reason && r.reason.stack ? r.reason.stack : String(r.reason));
+    }
   },
 };
+
+/* ---------- the hourly refresh ---------- */
+
+/* Ask GitHub to run the workflow that rebuilds the articles, schedule and dossier.
+ *
+ * The workflow has a schedule of its own, and GitHub honours it when it has capacity to spare:
+ * an hourly cron on this repository has run four or five times a day since it was written. A
+ * run that is asked for starts at once. So this cron, which does fire on time, asks every
+ * hour, and the workflow's own schedule stays as the fallback for the day the token lapses.
+ *
+ * The outcome is recorded either way and /health reports it, because a refresh that stops
+ * being requested looks exactly like a slow news day. */
+const REFRESH_MINUTE = 15;
+
+async function requestRefresh(env, tick) {
+  if (tick.getUTCMinutes() !== REFRESH_MINUTE) return;
+  const record = (detail) => env.DB.prepare(
+    `INSERT INTO meta (key, value, updated_at) VALUES ('last_refresh_request', ?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+  ).bind(JSON.stringify({ at: tick.toISOString(), ...detail }), tick.toISOString()).run();
+
+  if (!env.GITHUB_DISPATCH_TOKEN || !env.GITHUB_REPO) {
+    return await record({ ok: false, error: "GITHUB_DISPATCH_TOKEN or GITHUB_REPO not set" });
+  }
+  try {
+    const res = await fetch(
+      `https://api.github.com/repos/${env.GITHUB_REPO}/actions/workflows/${env.GITHUB_WORKFLOW || "refresh.yml"}/dispatches`,
+      {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${env.GITHUB_DISPATCH_TOKEN}`,
+          "Accept": "application/vnd.github+json",
+          "X-GitHub-Api-Version": "2022-11-28",
+          "User-Agent": "streamwire-worker",   // GitHub refuses a request without one
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ ref: "main" }),
+      });
+    // 204 is the whole of a success. Anything else is most often an expired or under-scoped
+    // token, and the status says which.
+    await record(res.status === 204 ? { ok: true } : { ok: false, error: `GitHub answered ${res.status}` });
+  } catch (err) {
+    await record({ ok: false, error: String(err && err.message ? err.message : err) });
+  }
+}
 
 /* ---------- prune ---------- */
 
@@ -931,6 +983,8 @@ async function health(env, origin) {
   ).all();
   const handles = await env.DB.prepare("SELECT COUNT(*) AS n FROM handles").first();
   const lastPoll = await env.DB.prepare("SELECT value FROM meta WHERE key = 'last_poll'").first();
+  const lastRefresh = await env.DB.prepare(
+    "SELECT value FROM meta WHERE key = 'last_refresh_request'").first();
   const day = await env.DB.prepare(
     `SELECT COUNT(*) AS polls, SUM(ok = 0) AS failed FROM poll_log WHERE at >= ?`
   ).bind(isoDaysAgo(1)).first();
@@ -957,6 +1011,8 @@ async function health(env, origin) {
     // failed is a day with holes in the feed, and this is the only place that shows.
     polls_24h: { total: day?.polls ?? 0, failed: day?.failed ?? 0 },
     last_failed_poll: safeParse(lastFailure?.detail, null),
+    // The hourly ask for GitHub to rebuild the articles; see requestRefresh().
+    last_refresh_request: safeParse(lastRefresh?.value, null),
   }, 200, env, origin);
 }
 

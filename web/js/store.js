@@ -65,9 +65,24 @@ export function tweetsForScope(scope) {
   });
 }
 
+/* Every post that has been drawn, by id.
+ *
+ * Anything on screen can be tapped, and what is on screen is wider than the feed: a profile
+ * and the opponent's beat writer are fetched on their own and never enter `store.tweets`, and
+ * a quoted post exists only inside the post that quoted it — possibly inside a repost of that.
+ * Looking a tapped post up by searching the places it might have come from misses whichever
+ * place was not thought of, and the reader gets "that post isn't loaded" for a post they are
+ * looking at. So the row renderer records what it draws, and a tap is answered from that. */
+const drawn = new Map();
+
+export function noteDrawn(tweet) {
+  if (tweet && tweet.id) drawn.set(tweet.id, tweet);
+}
+
 export function findTweet(id) {
   return store.tweets.find(t => t.id === id)
       || store.pending.find(t => t.id === id)
+      || drawn.get(id)
       || (likes.all().find(e => e.id === id) || {}).tweet
       || embedded(id)
       || (store.heldTweet && store.heldTweet.id === id ? store.heldTweet : null)
@@ -75,15 +90,13 @@ export function findTweet(id) {
 }
 
 /* A quoted or retweeted post is not stored in its own right — it arrives attached to the post
- * that referenced it. Tapping one has to find it there, or the card is a dead end. */
+ * that referenced it. This finds one that has not been drawn yet, which is what a detail view
+ * opened straight from a URL needs. */
 function embedded(id) {
-  for (const t of store.tweets) {
-    if (t.quoted && t.quoted.id === id) return t.quoted;
-    if (t.retweeted && t.retweeted.id === id) return t.retweeted;
-  }
-  for (const t of store.pending) {
-    if (t.quoted && t.quoted.id === id) return t.quoted;
-    if (t.retweeted && t.retweeted.id === id) return t.retweeted;
+  for (const t of store.tweets.concat(store.pending)) {
+    const inside = [t.quoted, t.retweeted, t.retweeted && t.retweeted.quoted];
+    const hit = inside.find(x => x && x.id === id);
+    if (hit) return hit;
   }
   return null;
 }

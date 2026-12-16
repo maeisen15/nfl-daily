@@ -31,6 +31,10 @@ const TOP_SLACK = 40;   // px from the top that still counts as "at the top"
 const RESUME_MAX_PAGES = 5;
 
 let currentKey = null;
+/* The screens passed through to get here, so that arriving somewhere by going Back can be told
+ * from arriving there fresh: a profile opens at the top, but coming back to one from a post
+ * opened on it returns to that post. */
+const trail = [];
 /* Nothing is remembered until the first real screen is up: the shell paints an empty feed
  * before the tweets arrive, and recording "the top" from that would overwrite the place a
  * reload is about to put back. */
@@ -126,6 +130,9 @@ function render(route = parse(), { resume = false } = {}) {
   const held = place.capture(main);
   if (currentKey && !sameRoute && settled) store.scrollPositions[currentKey] = held;
   currentKey = nextKey;
+  const returning = !sameRoute && trail.length > 1 && trail[trail.length - 2] === nextKey;
+  if (returning) trail.pop();
+  else if (!sameRoute) trail.push(nextKey);
 
   renderTabs(route);
   renderStatus();
@@ -151,7 +158,15 @@ function render(route = parse(), { resume = false } = {}) {
 
   if (route.name === "tweets") { hydrateFeed(main); watchSentinel(main, () => render(parse())); }
   if (route.name === "tweet") hydrateDetail(main);
-  if (route.name === "author") hydrateAuthor(main, route.handle);
+  if (route.name === "author") {
+    // A profile's posts arrive after the screen does, so its place can only go back once
+    // they have — and only if this is still the screen being looked at.
+    // Read now: the empty screen drawn in the meantime records itself as "the top".
+    const spot = store.scrollPositions[nextKey];
+    hydrateAuthor(main, route.handle).then(() => {
+      if (returning && currentKey === nextKey) place.restoreAndHold(main, spot);
+    });
+  }
   if (route.name === "liked") hydrateLiked(main);
 
   if (resume) {

@@ -19,10 +19,13 @@ name: Refresh and deploy
 on:
   push:
     branches: [main]
-  schedule:
-    # :17 rather than :00 — GitHub's scheduler is heavily contended on the hour and delays runs.
-    - cron: "17 * * * *"
+  # The hourly run. The Worker asks for it at :15, because a run that is asked for starts at
+  # once and a scheduled one starts when GitHub has room — which for this repository has meant
+  # four or five times a day rather than twenty-four.
   workflow_dispatch:
+  # The fallback, for when the Worker's token has lapsed: whatever GitHub gets round to.
+  schedule:
+    - cron: "47 * * * *"
 
 permissions:
   contents: read

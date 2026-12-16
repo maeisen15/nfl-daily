@@ -310,6 +310,16 @@ before a post already seen, and reaching that post is the proof. Treating a shor
 end is the mistake to never make again: it silently dropped the older half of every busy
 window.
 
+### The hourly refresh
+
+Articles, the schedule and the dossier are rebuilt by a GitHub Actions workflow, and the Worker
+is what starts it: at a quarter past every hour it asks GitHub for a run. GitHub's own schedule
+is not used for this because it is best-effort — an hourly cron here ran four or five times a
+day — while a requested run starts at once. The workflow keeps a schedule as a fallback, and
+`/health` shows whether the last request was accepted. The request needs a token
+(`GITHUB_DISPATCH_TOKEN`, a Worker secret) that can start a run on this one repository and
+nothing else; if it lapses, the refresh quietly falls back to a few times a day.
+
 Every poll is written to `poll_log` and kept two weeks. `/health` reports how many of the last
 day's polls failed and the most recent failure, because the last poll alone says nothing about
 the afternoon before it.

@@ -10,6 +10,7 @@ import { shortTime, fullTime, compactCount } from "../lib/time.js";
 import * as likes from "../lib/likes.js";
 import { go, activeVertical } from "../router.js";
 import { openLightbox } from "./lightbox.js";
+import { noteDrawn } from "../store.js";
 
 /* A retweet displays as the post being retweeted — that is what Twitter shows, and it is the
  * post whose text, media and counts matter. The wrapper only supplies the "X reposted" line. */
@@ -36,6 +37,7 @@ export function likeIdOf(item) {
 export function tweetRow(item, opts = {}) {
   const { inThread = false, threadTail = false, connector = false } = opts;
   const subject = subjectOf(item);
+  noteDrawn(item);
 
   const row = el("article", {
     class: `tweet${inThread ? " in-thread" : ""}${threadTail ? " thread-tail" : ""}`,
@@ -283,6 +285,7 @@ function warmVideo(video) {
  * text rather than full width — see docs/design-reference/twitter-feed-showmore.png. */
 function quotedCard(quoted) {
   if (!quoted) return null;
+  noteDrawn(quoted);
   const card = el("div", { class: "quoted" });
   if (quoted.id) {
     card.addEventListener("click", (e) => {

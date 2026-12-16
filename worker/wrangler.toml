@@ -27,9 +27,15 @@ database_id = "14efdd29-da90-44cc-b48f-f1f65fe50ddb"
 # Origins allowed to call GET /tweets from a browser. The Pages origin plus localhost for
 # local preview of web/.
 ALLOWED_ORIGINS = "https://maeisen15.github.io,http://localhost:8000"
+# The repository whose refresh workflow this Worker asks GitHub to run each hour.
+GITHUB_REPO = "maeisen15/nfl-daily"
 
 # Secrets (set with `npx wrangler secret put <NAME>`, never committed):
 #   TWITTERAPI_IO_KEY — twitterapi.io sends this back to us in X-API-Key on every webhook POST,
 #                       which is how /ingest authenticates the sender.
 #   PUSH_SECRET       — bearer token the pipeline uses on POST /push. Independent of the API
 #                       key so a rotation of one doesn't force a rotation of the other.
+#   GITHUB_DISPATCH_TOKEN — a fine-grained GitHub token scoped to this one repository with
+#                       Actions: read and write, and nothing else. It can start a workflow run
+#                       and cannot read or change the code. Without it the hourly refresh falls
+#                       back to GitHub's own schedule, which runs a few times a day.
